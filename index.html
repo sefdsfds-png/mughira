@@ -700,7 +700,7 @@ function vSetup(v){const C=cfg();const cl=classList();
    <label class="f"><span>درجة التميز (من ${totalMax()})</span><input id="cr_ex" type="number" min="1" max="60" value="${C.excel}"></label></div>
    <button class="btn pri" style="margin-top:14px" data-act="saveCrit">حفظ المعايير</button><p class="muted" style="font-size:13px;margin:8px 0 0">التقديرات: ممتاز 55 فأعلى، جيد جداً 45–54، جيد 35–44، مقبول 25–34، يحتاج إلى تحسين أقل من 25 (من 60، وتُعدَّل بالنسبة إذا تغيّر المجموع).</p></div>
  </div>
- <div class="panel mb"><div class="row" style="justify-content:space-between"><h3>الصفوف والفصول (${cl.length}) · الطلاب (${allStudents().length})</h3><div class="row"><label class="btn">استيراد الطلاب من Excel<input type="file" accept=".xlsx,.xls,.csv" id="s_xlsx" hidden></label></div></div>
+ <div class="panel mb"><div class="row" style="justify-content:space-between"><h3>الصفوف والفصول (${cl.length}) · الطلاب (${allStudents().length})</h3><div class="row"><label class="btn">استيراد الطلاب من Excel<input type="file" accept=".xlsx,.xls,.csv" id="s_xlsx" hidden></label><label class="btn">استيراد بيانات المنصة السابقة<input type="file" accept=".json" id="s_backup" hidden></label></div></div>
   <div class="row mb" style="margin-top:6px"><label class="f"><span>الصف</span><select id="nc_g"><option>أول متوسط</option><option>ثاني متوسط</option><option>ثالث متوسط</option></select></label><label class="f"><span>الفصل</span><input id="nc_s" placeholder="مثال: الفصل الخامس"></label><button class="btn pri" data-act="addCls" style="align-self:end">إضافة فصل</button></div>
   <div class="cls">${cl.map(c=>`<details class="clsrow"><summary class="top2" style="cursor:pointer"><b>${esc(cname(c))}</b><span class="muted">${(c.students||[]).length} طالباً</span></summary>
    <div class="row" style="margin-top:10px"><input data-cf="grade" data-cid="${esc(c.id)}" value="${esc(c.grade)}" style="width:10em"><input data-cf="section" data-cid="${esc(c.id)}" value="${esc(c.section)}" style="width:10em"><button class="btn sm" data-act="renCls" data-cid="${esc(c.id)}">حفظ الاسم</button><button class="btn sm warn" data-act="delCls" data-cid="${esc(c.id)}">حذف الفصل</button></div>
@@ -935,6 +935,7 @@ document.addEventListener('change',async e=>{const t=e.target;const id=t.id;
  if(map[id]){map[id]();t.blur();render();return}
  if(id==='s_logo'&&t.files[0]){const img=new Image();img.onload=()=>{const k=Math.min(1,320/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);put('school/config',{...cfg(),logo:c.toDataURL('image/png')},50);URL.revokeObjectURL(img.src);toast('تم حفظ الشعار');render()};img.onerror=()=>toast('تعذر قراءة الصورة');img.src=URL.createObjectURL(t.files[0]);return}
  if(id==='s_xlsx'&&t.files[0]){importXlsx(t.files[0]);t.value='';return}
+ if(id==='s_backup'&&t.files[0]){importBackup(t.files[0]);t.value='';return}
  if(id==='s_restore'&&t.files[0]){try{const o=JSON.parse(await t.files[0].text());if(o.app!=='mughira-platform'||!o.S)throw 0;
    const m=modal(`<div class="mh"><h3>استرجاع نسخة احتياطية</h3><button class="btn sm" data-x>إلغاء</button></div><p>نسخة بتاريخ ${esc(o.at||'')}: ${Object.keys(o.S.classes||{}).length} فصول، ${Object.keys(o.S.notes||{}).length} ملاحظة، ${Object.keys(o.S.certs||{}).length} شهادة. ستُضاف بياناتها وتستبدل السجلات المطابقة.</p><button class="btn pri" id="rsGo">استرجاع</button>`);
    m.querySelector('[data-x]').onclick=closeModal;$('#rsGo').onclick=()=>{if(o.S.config){const C=cfg();put('school/config',(({lockSalt,lockHash,...r})=>r)(o.S.config),50)}for(const c of ['classes','grades','exams','notes','certs','resources','questions','tests'])for(const[k,val]of Object.entries(o.S[c]||{}))put(c+'/'+k,val,50+Math.random()*400);closeModal();toast('تم الاسترجاع');render()}}
@@ -978,6 +979,11 @@ function showLogin(){const v=$('#view');
   const{data,error}=await SB.auth.signInWithPassword({email:$('#lgEmail').value.trim(),password:$('#lgPw').value});if(error){err.textContent='بيانات الدخول غير صحيحة';err.hidden=false;return}NEEDLOGIN=false;location.reload()}}
 function start(session){ROLE=session?'teacher':'viewer';document.body.classList.toggle('ro',ROLE!=='teacher');
  DB=makeShim(SB);ASN=ROLE==='teacher'?assetShim:null;MODE='db';status();subscribe();render()}
+
+async function importBackup(f){try{const j=JSON.parse(await f.text());const rows=Object.entries(j.docs||j).filter(([p,d])=>/^[\w-]+\/[\w.-]+$/.test(p)&&d&&typeof d==='object').map(([path,data])=>({path,coll:path.split('/')[0],data,updated_at:new Date().toISOString()}));
+ if(!rows.length){toast('الملف لا يحتوي بيانات صالحة');return}
+ for(let i=0;i<rows.length;i+=200){const{error}=await SB.from('docs').upsert(rows.slice(i,i+200));if(error)throw error}
+ toast(`تم استيراد ${rows.length} سجلاً`);setTimeout(()=>location.reload(),900)}catch(e){toast('تعذر الاستيراد: '+(e.message||e))}}
 
 /* ---------- boot ---------- */
 render();
